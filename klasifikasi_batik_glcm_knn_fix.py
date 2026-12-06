@@ -261,6 +261,17 @@ def explain_cm(bundle):
                    f"(dari semua {c} asli, yang berhasil dikenali); "
                    f"precision = {int(cm[i, i])}/{int(cm[:, i].sum())} = {pre:.1%} "
                    f"(dari semua tebakan {c}, yang benar)")
+    out.append("F1-Score = gabungan precision dan recall (rata-rata harmonik) = 2 x precision x recall / (precision + recall). "
+               "Nilainya tinggi hanya jika precision DAN recall sama-sama tinggi; jika salah satunya rendah, F1 ikut turun.")
+    f1s = []
+    for i, c in enumerate(cls):
+        rec = cm[i, i] / cm[i].sum() if cm[i].sum() else 0
+        pre = cm[i, i] / cm[:, i].sum() if cm[:, i].sum() else 0
+        f1 = 2 * pre * rec / (pre + rec) if (pre + rec) else 0
+        f1s.append(f1)
+        out.append(f"  {c}: F1 = 2 x {pre:.3f} x {rec:.3f} / ({pre:.3f} + {rec:.3f}) = {f1:.1%}")
+    out.append(f"Macro F1 = rata-rata F1 semua kelas = ({' + '.join(f'{v:.3f}' for v in f1s)}) / {len(cls)} = "
+               f"{np.mean(f1s):.1%}. Tiap kelas dihitung sama penting, walau jumlah gambarnya berbeda.")
     out.append(f"Akurasi cross-validation = {r['cv']:.1%} berbeda karena dihitung dari SELURUH data dengan beberapa "
                f"kali pembagian latih/uji lalu dirata-rata. Batang biru hanya 1 kali pembagian ({tot} gambar), "
                f"sehingga 1 gambar salah menggeser akurasi sekitar {1 / tot:.1%}.")
@@ -360,13 +371,15 @@ def new_wb(title):
 
 
 def write_cm_sheet(wb, bundle):
-    """Sheet 'Penjelasan CM': confusion matrix + recall/precision/akurasi dengan rumus Excel hidup."""
+    """Sheet 'Penjelasan CM': confusion matrix + recall/precision/F1/akurasi dengan rumus Excel hidup."""
     ws = wb.create_sheet("Penjelasan CM")
     cls, cm = bundle["classes"], bundle["res"][METHOD]["cm"]
     n = len(cls)
     ws["A1"] = "Confusion Matrix data uji + perhitungan (rumus Excel hidup)"
     ws["A1"].font = Font(bold=True, size=13)
-    put_row(ws, 3, ["Aktual \\ Prediksi"] + [f"Prediksi: {c}" for c in cls] + ["Total aktual", "Recall"], True)
+    put_row(ws, 3, ["Aktual \\ Prediksi"] + [f"Prediksi: {c}" for c in cls]
+            + ["Total aktual", "Recall", "F1-Score"], True)
+    rt, rp = 4 + n, 5 + n
     for i, c in enumerate(cls):
         r = 4 + i
         ws.cell(r, 1, f"Aktual: {c}").font = BOLD
@@ -374,7 +387,8 @@ def write_cm_sheet(wb, bundle):
             ws.cell(r, 2 + j, int(cm[i, j]))
         ws.cell(r, 2 + n, f"=SUM(B{r}:{L(1 + n)}{r})")
         ws.cell(r, 3 + n, f"={L(2 + i)}{r}/{L(2 + n)}{r}").number_format = "0.0%"
-    rt, rp = 4 + n, 5 + n
+        pc, rc = f"{L(2 + i)}{rp}", f"{L(3 + n)}{r}"
+        ws.cell(r, 4 + n, f"=IF(({pc}+{rc})=0,0,2*{pc}*{rc}/({pc}+{rc}))").number_format = "0.0%"
     ws.cell(rt, 1, "Total prediksi").font = BOLD
     ws.cell(rp, 1, "Precision").font = BOLD
     for j in range(n):
@@ -384,9 +398,13 @@ def write_cm_sheet(wb, bundle):
     diag = "+".join(f"{L(2 + i)}{4 + i}" for i in range(n))
     ws.cell(rp + 2, 1, "Akurasi uji = (diagonal)/(total)").font = BOLD
     ws.cell(rp + 2, 2, f"=({diag})/SUM({L(2 + n)}4:{L(2 + n)}{3 + n})").number_format = "0.0%"
+    ws.cell(rp + 3, 1, "Macro F1 = rata-rata F1 per kelas").font = BOLD
+    ws.cell(rp + 3, 2, f"=AVERAGE({L(4 + n)}4:{L(4 + n)}{3 + n})").number_format = "0.0%"
+    ws.cell(rp + 4, 1, "Macro F1 (program)").font = BOLD
+    ws.cell(rp + 4, 2, float(bundle["res"][METHOD]["f1"])).number_format = "0.0%"
     ws.column_dimensions["A"].width = 38
     for k, line in enumerate(explain_cm(bundle)):
-        ws.cell(rp + 5 + k, 1, line)
+        ws.cell(rp + 6 + k, 1, line)
 
 
 def write_cv_sheet(wb, bundle):
